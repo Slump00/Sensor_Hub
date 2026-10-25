@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Interactive Spatial Sensor Fusion Hub</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen p-5 font-sans select-none">
+  <div class="max-w-7xl mx-auto space-y-5">
+    
+    <!-- Top Header & Navigation Tabs -->
+    <div class="flex flex-wrap justify-between items-center border-b border-slate-700 pb-4 gap-4">
+      <div>
+        <h1 class="text-2xl font-bold text-cyan-400">Multi-Sensor Spatial Fusion & Diagnostics Hub</h1>
+        <p class="text-xs text-slate-400">UDP Port 5005 | MLX90640 (32×24 Thermal) + C4001 mmWave Radar + HuskyLens AI (320×240)</p>
+      </div>
+
+      <!-- Page Navigation Tabs -->
+      <div class="flex bg-slate-800 p-1 rounded-lg border border-slate-700 text-sm">
+        <button id="tab_btn_map" onclick="switchTab('map')" class="px-4 py-1.5 rounded-md font-semibold bg-cyan-600 text-white transition">
+          🗺️ Room Map & Geofencing
+        </button>
+        <button id="tab_btn_diag" onclick="switchTab('diag')" class="px-4 py-1.5 rounded-md font-semibold text-slate-300 hover:text-white transition">
+          🔍 Sensor Diagnostics & Raw Feeds
+        </button>
+      </div>
+
+      <div class="flex gap-3 items-center">
+        <label class="text-sm text-slate-300">Active Room:</label>
+        <select id="roomSelect" onchange="renderState()" class="bg-slate-800 border border-slate-600 rounded px-3 py-1.5 text-sm"></select>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 1: ROOM MAP & GEOFENCING VIEW                                     -->
+    <!-- ===================================================================== -->
+    <div id="tab_map_view" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      
+      <!-- Left/Center Column: Interactive Map Canvas -->
+      <div class="lg:col-span-2 bg-slate-800 rounded-xl p-4 border border-slate-700 flex flex-col items-center">
+        <div class="w-full flex flex-wrap justify-between items-center mb-3 gap-2 bg-slate-900 p-2 rounded-lg border border-slate-700">
+          <div class="flex gap-1.5 text-xs">
+            <button id="btn_mode_move" onclick="setMode('move')" class="px-3 py-1.5 rounded font-semibold bg-cyan-600 text-white">
+              ✋ Drag & Aim Clusters
+            </button>
+            <button id="btn_mode_add" onclick="setMode('add_cluster')" class="px-3 py-1.5 rounded font-semibold bg-slate-700 hover:bg-slate-600 text-slate-200">
+              📍 Click to Place Cluster
+            </button>
+            <button id="btn_mode_zone" onclick="setMode('draw_zone')" class="px-3 py-1.5 rounded font-semibold bg-slate-700 hover:bg-slate-600 text-slate-200">
+              🟥 Drag Restricted Zone
+            </button>
+          </div>
+          <div id="mouseCoords" class="text-xs font-mono text-cyan-300 px-2">Cursor: (0.00m, 0.00m)</div>
+        </div>
+
+        <div id="toolbar_context" class="w-full mb-3 hidden bg-slate-900/80 px-3 py-2 rounded border border-slate-700 text-xs flex flex-wrap gap-3 items-center">
+          <div id="ctx_add_cluster" class="hidden flex gap-2 items-center w-full">
+            <span class="text-cyan-400 font-semibold">New Cluster Setup:</span>
+            <input id="new_c_id" value="ESP32_NODE_02" class="bg-slate-800 border border-slate-600 rounded px-2 py-1 w-36" placeholder="Cluster ID">
+            <label class="text-slate-400">Height Z(m):</label>
+            <input id="new_c_z" type="number" step="0.1" value="1.5" class="bg-slate-800 border border-slate-600 rounded px-2 py-1 w-16">
+            <label class="text-slate-400">Pitch(°):</label>
+            <input id="new_c_pitch" type="number" step="5" value="0" class="bg-slate-800 border border-slate-600 rounded px-2 py-1 w-16">
+            <span class="text-slate-400 ml-auto">Click anywhere on the map to place!</span>
+          </div>
+          <div id="ctx_draw_zone" class="hidden flex gap-2 items-center w-full">
+            <span class="text-rose-400 font-semibold">New Restricted Zone:</span>
+            <input id="new_z_id" value="ZONE_02" class="bg-slate-800 border border-slate-600 rounded px-2 py-1 w-28" placeholder="Zone ID">
+            <input id="new_z_name" value="Restricted Equipment" class="bg-slate-800 border border-slate-600 rounded px-2 py-1 w-48" placeholder="Zone Name">
+            <span class="text-slate-400 ml-auto">Click and drag a box on the map!</span>
+          </div>
+        </div>
+
+        <canvas id="roomCanvas" width="600" height="600" class="bg-slate-950 border border-slate-700 rounded-lg cursor-crosshair shadow-inner"></canvas>
+
+        <div class="flex flex-wrap gap-4 mt-3 text-xs text-slate-300 justify-center">
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 inline-block bg-cyan-400 rounded-full"></span> Cluster Node (Drag)</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 inline-block border-2 border-white rounded-full"></span> Yaw Handle (Rotate)</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 inline-block bg-cyan-400/20 border border-cyan-400/60"></span> Thermal/Radar AoE (110°)</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 inline-block bg-indigo-400/25 border border-indigo-400"></span> HuskyLens AoE (60°)</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 inline-block bg-emerald-400 rounded-full"></span> Verified Human</span>
+        </div>
+      </div>
+
+      <!-- Right Column: Live Cluster Status, Zone List, & Simulator -->
+      <div class="space-y-4">
+        <div class="bg-slate-800 rounded-xl p-4 border border-slate-700">
+          <h2 class="font-semibold text-base mb-3 text-cyan-300">ESP32 Clusters in Room</h2>
+          <div id="clusterCards" class="space-y-3 max-h-80 overflow-y-auto pr-1"></div>
+        </div>
+
+        <div class="bg-slate-800 rounded-xl p-4 border border-slate-700">
+          <h2 class="font-semibold text-base mb-2 text-rose-400">Active Restricted Zones</h2>
+          <div id="zoneList" class="space-y-2 text-xs"></div>
+        </div>
+
+        <div class="bg-slate-800 rounded-xl p-4 border border-slate-700">
+          <h2 class="font-semibold text-xs uppercase tracking-wider text-slate-400 mb-2">Simulate Sensor Telemetry</h2>
+          <div class="flex gap-2 mb-2">
+            <input id="simClusterId" value="ESP32_NODE_01" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs w-full" placeholder="Cluster ID">
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-xs">
+            <button onclick="sim('sleep')" class="bg-slate-700 hover:bg-slate-600 py-2 rounded font-medium">1. Sleep Mode</button>
+            <button onclick="sim('false_alarm_fan')" class="bg-amber-600/80 hover:bg-amber-600 py-2 rounded font-medium">2. False Alarm</button>
+            <button onclick="sim('human_intrusion')" class="bg-rose-600 hover:bg-rose-500 py-2 rounded font-medium">3. Intrusion</button>
+          </div>
+        </div>
+
+        <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 space-y-2 text-xs">
+          <h3 class="font-semibold text-slate-300 uppercase tracking-wider">Create / Resize Room</h3>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="r_id" placeholder="Room ID" value="ROOM_01" class="bg-slate-900 p-1.5 rounded border border-slate-700">
+            <input id="r_name" placeholder="Room Name" value="Main Lab Room" class="bg-slate-900 p-1.5 rounded border border-slate-700">
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <input id="r_x" type="number" step="0.5" placeholder="Width X (m)" value="6.0" class="bg-slate-900 p-1.5 rounded border border-slate-700">
+            <input id="r_y" type="number" step="0.5" placeholder="Length Y (m)" value="6.0" class="bg-slate-900 p-1.5 rounded border border-slate-700">
+            <input id="r_z" type="number" step="0.5" placeholder="Height Z (m)" value="3.0" class="bg-slate-900 p-1.5 rounded border border-slate-700">
+          </div>
+          <button onclick="saveRoom()" class="w-full bg-slate-700 hover:bg-cyan-600 py-1.5 rounded font-semibold transition">Apply Room Dimensions</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 2: SENSOR DIAGNOSTICS & INDIVIDUAL RAW HARDWARE FEEDS             -->
+    <!-- ===================================================================== -->
+    <div id="tab_diag_view" class="hidden space-y-6">
+      
+      <!-- Top Control Bar for Diagnostics -->
+      <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 flex flex-wrap justify-between items-center gap-4">
+        <div class="flex items-center gap-3">
+          <label class="text-sm font-semibold text-cyan-300">Inspect ESP32 Cluster:</label>
+          <select id="diagClusterSelect" onchange="renderDiagnostics()" class="bg-slate-900 border border-slate-600 rounded px-3 py-1.5 text-sm font-mono"></select>
+          <span id="diagOnlineBadge" class="px-2.5 py-1 rounded text-xs font-bold"></span>
+        </div>
+
+        <!-- Quick Simulator Buttons inside Diagnostics View -->
+        <div class="flex items-center gap-2 text-xs">
+          <span class="text-slate-400">Inject Test Packet:</span>
+          <button onclick="simDiag('sleep')" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded font-medium">Sleep</button>
+          <button onclick="simDiag('false_alarm_fan')" class="bg-amber-600/80 hover:bg-amber-600 px-3 py-1.5 rounded font-medium">Fan Noise</button>
+          <button onclick="simDiag('human_intrusion')" class="bg-rose-600 hover:bg-rose-500 px-3 py-1.5 rounded font-medium">Human Target</button>
+        </div>
+      </div>
+
+      <!-- Main Diagnostics Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- 1. MLX90640 32x24 THERMAL CAMERA FEED (7 Columns Wide) -->
+        <div class="lg:col-span-7 bg-slate-800 rounded-xl p-5 border border-slate-700 flex flex-col">
+          <div class="flex flex-wrap justify-between items-center mb-3 gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-rose-400">1. MLX90640 IR Thermal Camera Array (32 × 24)</h2>
+              <p class="text-xs text-slate-400">768 Floating-Point Temperature Pixels (°C) | I2C Bus 1 (SDA:18, SCL:19)</p>
+            </div>
+            <div id="thermalHealthBadge" class="px-2.5 py-1 rounded text-xs font-semibold"></div>
+          </div>
+
+          <!-- Thermal Display Controls -->
+          <div class="flex flex-wrap gap-4 items-center bg-slate-900 p-2.5 rounded-lg border border-slate-700 mb-3 text-xs">
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" id="chkThermalText" onchange="renderDiagnostics()" class="rounded">
+              <span>Show Pixel °C Numbers</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" id="chkHumanMask" onchange="renderDiagnostics()" checked class="rounded">
+              <span class="text-emerald-300">Outline Human Threshold (30°C–38°C)</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" id="chkMirrorThermal" onchange="renderDiagnostics()" class="rounded">
+              <span>Mirror X-Axis</span>
+            </label>
+            <span id="thermalHoverReadout" class="ml-auto font-mono text-cyan-300">Hover pixel to inspect</span>
+          </div>
+
+          <!-- 32x24 Thermal Canvas (640x480 = 20x20px per thermal cell) -->
+          <div class="flex flex-col items-center justify-center bg-slate-950 p-3 rounded-lg border border-slate-700">
+            <canvas id="thermalCanvas" width="640" height="480" class="rounded border border-slate-800 cursor-crosshair max-w-full"></canvas>
+            
+            <!-- Color Scale Bar -->
+            <div class="w-full max-w-[640px] mt-3">
+              <div class="h-3 w-full rounded" style="background: linear-gradient(to right, #1e1b4b, #1d4ed8, #06b6d4, #10b981, #eab308, #ef4444, #ffffff);"></div>
+              <div class="flex justify-between text-[11px] font-mono text-slate-400 mt-1">
+                <span>18°C (Cold)</span>
+                <span>24°C (Ambient)</span>
+                <span>30°C (Human Min)</span>
+                <span>36°C (Core)</span>
+                <span>42°C+ (Hot)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Thermal Summary Metrics -->
+          <div class="grid grid-cols-4 gap-3 mt-4 text-center text-xs">
+            <div class="bg-slate-900 p-2.5 rounded border border-slate-700">
+              <div class="text-slate-400">Min Temp</div>
+              <div id="th_min" class="text-base font-bold font-mono text-cyan-300 mt-0.5">-- °C</div>
+            </div>
+            <div class="bg-slate-900 p-2.5 rounded border border-slate-700">
+              <div class="text-slate-400">Avg Ambient</div>
+              <div id="th_avg" class="text-base font-bold font-mono text-slate-200 mt-0.5">-- °C</div>
+            </div>
+            <div class="bg-slate-900 p-2.5 rounded border border-slate-700">
+              <div class="text-slate-400">Peak Temp</div>
+              <div id="th_max" class="text-base font-bold font-mono text-rose-400 mt-0.5">-- °C</div>
+            </div>
+            <div class="bg-slate-900 p-2.5 rounded border border-slate-700">
+              <div class="text-slate-400">Human Pixels (30–38°C)</div>
+              <div id="th_human_px" class="text-base font-bold font-mono text-emerald-400 mt-0.5">0 / 768</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT COLUMN: C4001 RADAR & HUSKYLENS CAMERA (5 Columns Wide) -->
+        <div class="lg:col-span-5 space-y-6">
+          
+          <!-- 2. DFRobot C4001 mmWave Radar Diagnostics -->
+          <div class="bg-slate-800 rounded-xl p-5 border border-slate-700 space-y-4">
+            <div class="flex justify-between items-center">
+              <div>
+                <h2 class="text-lg font-bold text-cyan-400">2. DFRobot C4001 mmWave Radar</h2>
+                <p class="text-xs text-slate-400">I2C Bus 2 (SDA:21, SCL:22) | Address 0x2A</p>
+              </div>
+              <span id="radarHealthBadge" class="px-2.5 py-1 rounded text-xs font-semibold"></span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 text-xs">
+              <div class="bg-slate-900 p-3 rounded border border-slate-700 flex justify-between items-center">
+                <span class="text-slate-400">Motion Detected:</span>
+                <span id="rad_motion" class="font-bold text-sm">--</span>
+              </div>
+              <div class="bg-slate-900 p-3 rounded border border-slate-700 flex justify-between items-center">
+                <span class="text-slate-400">Active Targets:</span>
+                <span id="rad_targets" class="font-bold text-sm font-mono">--</span>
+              </div>
+            </div>
+
+            <!-- Radial Distance Gauge -->
+            <div class="space-y-1 text-xs">
+              <div class="flex justify-between">
+                <span class="text-slate-300">Radial Distance (r):</span>
+                <span id="rad_range_txt" class="font-mono font-bold text-cyan-300">0.00 m</span>
+              </div>
+              <div class="w-full bg-slate-950 h-3 rounded-full overflow-hidden border border-slate-700">
+                <div id="rad_range_bar" class="bg-cyan-500 h-full transition-all duration-300" style="width: 0%"></div>
+              </div>
+              <div class="flex justify-between text-[10px] text-slate-500 font-mono">
+                <span>0.0m</span><span>2.0m</span><span>4.0m</span><span>6.0m</span><span>8.0m</span>
+              </div>
+            </div>
+
+            <!-- Target Energy (RCS) Gauge -->
+            <div class="space-y-1 text-xs">
+              <div class="flex justify-between">
+                <span class="text-slate-300">Target RCS Energy (Noise Gate ≥ 50):</span>
+                <span id="rad_energy_txt" class="font-mono font-bold text-emerald-300">0</span>
+              </div>
+              <div class="w-full bg-slate-950 h-3 rounded-full overflow-hidden border border-slate-700">
+                <div id="rad_energy_bar" class="bg-emerald-500 h-full transition-all duration-300" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. HuskyLens AI Vision Viewport (320x240) -->
+          <div class="bg-slate-800 rounded-xl p-5 border border-slate-700 space-y-3">
+            <div class="flex justify-between items-center">
+              <div>
+                <h2 class="text-lg font-bold text-indigo-400">3. HuskyLens AI Camera (320 × 240)</h2>
+                <p class="text-xs text-slate-400">UART2 (RX:16, TX:17) | Bounding Box Coordinates</p>
+              </div>
+              <span id="huskyHealthBadge" class="px-2.5 py-1 rounded text-xs font-semibold"></span>
+            </div>
+
+            <div class="flex flex-col items-center bg-slate-950 p-3 rounded-lg border border-slate-700">
+              <canvas id="huskyCanvas" width="320" height="240" class="bg-slate-900 border border-slate-700 rounded"></canvas>
+            </div>
+
+            <div id="huskyBoxList" class="text-xs space-y-1 max-h-28 overflow-y-auto font-mono text-slate-300"></div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Raw JSON Packet Inspector -->
+      <div class="bg-slate-800 rounded-xl p-4 border border-slate-700">
+        <div class="flex justify-between items-center mb-2">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Raw Incoming UDP JSON Payload Preview</h3>
+          <span id="rawPacketSize" class="text-xs font-mono text-cyan-400"></span>
+        </div>
+        <pre id="rawJsonPre" class="bg-slate-950 p-3 rounded border border-slate-800 text-[11px] font-mono text-slate-300 overflow-x-auto max-h-40"></pre>
+      </div>
+
+    </div>
+  </div>
+
+<script>
+let globalState = { rooms: {} };
+let activeTab = 'map';
+let interactionMode = 'move';
+let draggingCluster = null;
+let rotatingCluster = null;
+let drawingZoneStart = null;
+let currentMouseMeters = { x: 0, y: 0 };
+
+const SENSOR_EFFECTIVE_RANGE_M = 5.0;
+
+function switchTab(tab) {
+  activeTab = tab;
+  document.getElementById('tab_map_view').classList.toggle('hidden', tab !== 'map');
+  document.getElementById('tab_diag_view').classList.toggle('hidden', tab !== 'diag');
+
+  document.getElementById('tab_btn_map').className = tab === 'map'
+    ? 'px-4 py-1.5 rounded-md font-semibold bg-cyan-600 text-white transition'
+    : 'px-4 py-1.5 rounded-md font-semibold text-slate-300 hover:text-white transition';
+  document.getElementById('tab_btn_diag').className = tab === 'diag'
+    ? 'px-4 py-1.5 rounded-md font-semibold bg-cyan-600 text-white transition'
+    : 'px-4 py-1.5 rounded-md font-semibold text-slate-300 hover:text-white transition';
+
+  renderState();
+}
+
+function setMode(mode) {
+  interactionMode = mode;
+  document.getElementById('btn_mode_move').className = mode === 'move' ? 'px-3 py-1.5 rounded font-semibold bg-cyan-600 text-white' : 'px-3 py-1.5 rounded font-semibold bg-slate-700 hover:bg-slate-600 text-slate-200';
+  document.getElementById('btn_mode_add').className = mode === 'add_cluster' ? 'px-3 py-1.5 rounded font-semibold bg-cyan-600 text-white' : 'px-3 py-1.5 rounded font-semibold bg-slate-700 hover:bg-slate-600 text-slate-200';
+  document.getElementById('btn_mode_zone').className = mode === 'draw_zone' ? 'px-3 py-1.5 rounded font-semibold bg-rose-600 text-white' : 'px-3 py-1.5 rounded font-semibold bg-slate-700 hover:bg-slate-600 text-slate-200';
+
+  const ctxBar = document.getElementById('toolbar_context');
+  const ctxAdd = document.getElementById('ctx_add_cluster');
+  const ctxZone = document.getElementById('ctx_draw_zone');
+
+  if (mode === 'move') {
+    ctxBar.classList.add('hidden');
+  } else {
+    ctxBar.classList.remove('hidden');
+    ctxAdd.classList.toggle('hidden', mode !== 'add_cluster');
+    ctxZone.classList.toggle('hidden', mode !== 'draw_zone');
+  }
+}
+
+function getActiveRoom() {
+  const sel = document.getElementById('roomSelect');
+  return globalState.rooms[sel.value];
+}
+
+async function fetchState() {
+  if (draggingCluster || rotatingCluster || drawingZoneStart) return;
+
+  const res = await fetch('/api/state');
+  globalState = await res.json();
+  const sel = document.getElementById('roomSelect');
+  const currentVal = sel.value;
+  sel.innerHTML = '';
+  Object.values(globalState.rooms).forEach(r => {
+    const opt = document.createElement('option');
+    opt.value = r.room_id;
+    opt.textContent = `${r.name} (${r.room_id}) - ${r.width_x}m × ${r.length_y}m`;
+    sel.appendChild(opt);
+  });
+  if (currentVal && globalState.rooms[currentVal]) sel.value = currentVal;
+
+  const room = getActiveRoom();
+  if (room) {
+    const diagSel = document.getElementById('diagClusterSelect');
+    const prevDiag = diagSel.value;
+    diagSel.innerHTML = '';
+    room.clusters.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c.cluster_id;
+      opt.textContent = `${c.cluster_id} (${c.x_offset}m, ${c.y_offset}m)`;
+      diagSel.appendChild(opt);
+    });
+    if (prevDiag && room.clusters.some(c => c.cluster_id === prevDiag)) {
+      diagSel.value = prevDiag;
+    }
+  }
+
+  renderState();
+}
+
+function renderState() {
+  if (activeTab === 'diag') {
+    renderDiagnostics();
+  } else {
+    renderMap();
+  }
+}
+
+// ============================================================================
+// THERMAL COLORMAP HELPER (Maps 18°C - 42°C to Ironbow/Jet RGB)
+// ============================================================================
+function tempToRGB(temp) {
+  const t = Math.max(0, Math.min(1, (temp - 18.0) / 24.0));
+  let r = 0, g = 0, b = 0;
+  if (t < 0.25) {
+    const k = t / 0.25;
+    r = Math.round(30 * (1 - k) + 29 * k);
+    g = Math.round(27 * (1 - k) + 78 * k);
+    b = Math.round(75 * (1 - k) + 216 * k);
+  } else if (t < 0.5) {
+    const k = (t - 0.25) / 0.25;
+    r = Math.round(29 * (1 - k) + 16 * k);
+    g = Math.round(78 * (1 - k) + 185 * k);
+    b = Math.round(216 * (1 - k) + 129 * k);
+  } else if (t < 0.75) {
+    const k = (t - 0.5) / 0.25;
+    r = Math.round(16 * (1 - k) + 239 * k);
+    g = Math.round(185 * (1 - k) + 68 * k);
+    b = Math.round(129 * (1 - k) + 68 * k);
+  } else {
+    const k = (t - 0.75) / 0.25;
+    r = Math.round(239 * (1 - k) + 255 * k);
+    g = Math.round(68 * (1 - k) + 255 * k);
+    b = Math.round(68 * (1 - k) + 255 * k);
+  }
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+// ============================================================================
+// RENDER TAB 2: SENSOR DIAGNOSTICS & RAW FEEDS
+// ============================================================================
+function renderDiagnostics() {
+  const room = getActiveRoom();
+  if (!room) return;
+  const cid = document.getElementById('diagClusterSelect').value;
+  const cluster = room.clusters.find(c => c.cluster_id === cid);
+  if (!cluster) return;
+
+  const raw = cluster.raw || {};
+  const proc = cluster.processed || {};
+
+  const badge = document.getElementById('diagOnlineBadge');
+  if (cluster.last_seen_ago === null) {
+    badge.className = 'px-2.5 py-1 rounded text-xs font-bold bg-slate-700 text-slate-300';
+    badge.textContent = 'NO PACKETS RECEIVED YET';
+  } else if (cluster.online) {
+    badge.className = 'px-2.5 py-1 rounded text-xs font-bold bg-emerald-950 text-emerald-300 border border-emerald-600';
+    badge.textContent = `ONLINE (Last packet ${cluster.last_seen_ago}s ago)`;
+  } else {
+    badge.className = 'px-2.5 py-1 rounded text-xs font-bold bg-amber-950 text-amber-300 border border-amber-600';
+    badge.textContent = `STALE (${cluster.last_seen_ago}s ago)`;
+  }
+
+  // --- 1. Render MLX90640 32x24 Thermal Matrix ---
+  const thCanvas = document.getElementById('thermalCanvas');
+  const thCtx = thCanvas.getContext('2d');
+  thCtx.clearRect(0, 0, thCanvas.width, thCanvas.height);
+
+  const thermalArr = raw.thermal || [];
+  const thBadge = document.getElementById('thermalHealthBadge');
+  const showText = document.getElementById('chkThermalText').checked;
+  const showHumanMask = document.getElementById('chkHumanMask').checked;
+  const mirrorX = document.getElementById('chkMirrorThermal').checked;
+
+  if (thermalArr.length === 768) {
+    thBadge.className = 'px-2.5 py-1 rounded text-xs font-semibold bg-emerald-950 text-emerald-300 border border-emerald-700';
+    thBadge.textContent = '✔ 768 PIXELS OK';
+
+    const cellW = thCanvas.width / 32;
+    const cellH = thCanvas.height / 24;
+
+    let minT = 999, maxT = -999, sumT = 0, humanPxCount = 0;
+
+    for (let r = 0; r < 24; r++) {
+      for (let c = 0; c < 32; c++) {
+        const idx = r * 32 + c;
+        const temp = thermalArr[idx];
+        if (temp < minT) minT = temp;
+        if (temp > maxT) maxT = temp;
+        sumT += temp;
+
+        const isHuman = (temp >= 30.0 && temp <= 38.0);
+        if (isHuman) humanPxCount++;
+
+        const drawCol = mirrorX ? (31 - c) : c;
+        const px = drawCol * cellW;
+        const py = r * cellH;
+
+        thCtx.fillStyle = tempToRGB(temp);
+        thCtx.fillRect(px, py, cellW, cellH);
+
+        if (showHumanMask && isHuman) {
+          thCtx.strokeStyle = '#10b981';
+          thCtx.lineWidth = 1.5;
+          thCtx.strokeRect(px + 1, py + 1, cellW - 2, cellH - 2);
+        }
+
+        if (showText) {
+          thCtx.fillStyle = temp > 32.0 ? '#000000' : '#ffffff';
+          thCtx.font = '8px monospace';
+          thCtx.fillText(temp.toFixed(0), px + 3, py + 13);
+        }
+      }
+    }
+
+    if (proc.thermal_presence) {
+      const xCenter = 15.5 + (proc.theta_thermal_deg / (cluster.mlx_fov_h || 110.0)) * 32.0;
+      const yCenter = 11.5 - (proc.phi_thermal_deg / 75.0) * 24.0;
+      const drawX = (mirrorX ? (31 - xCenter) : xCenter) * cellW + cellW / 2;
+      const drawY = yCenter * cellH + cellH / 2;
+
+      thCtx.strokeStyle = '#ffffff';
+      thCtx.lineWidth = 2;
+      thCtx.beginPath();
+      thCtx.arc(drawX, drawY, 10, 0, Math.PI * 2);
+      thCtx.moveTo(drawX - 14, drawY); thCtx.lineTo(drawX + 14, drawY);
+      thCtx.moveTo(drawX, drawY - 14); thCtx.lineTo(drawX, drawY + 14);
+      thCtx.stroke();
+    }
+
+    document.getElementById('th_min').textContent = `${minT.toFixed(1)} °C`;
+    document.getElementById('th_avg').textContent = `${(sumT / 768).toFixed(1)} °C`;
+    document.getElementById('th_max').textContent = `${maxT.toFixed(1)} °C`;
+    document.getElementById('th_human_px').textContent = `${humanPxCount} / 768`;
+  } else {
+    thBadge.className = 'px-2.5 py-1 rounded text-xs font-semibold bg-slate-700 text-slate-300';
+    thBadge.textContent = cluster.awake ? `⚠ INVALID ARRAY (${thermalArr.length}/768)` : '💤 SLEEPING (I2C Gated)';
+    thCtx.fillStyle = '#64748b';
+    thCtx.font = '14px sans-serif';
+    thCtx.fillText(
+      cluster.awake ? 'Waiting for 768-element thermal array from ESP32...' : 'Sensor in Wake-on-Presence Sleep Mode (Click "Human Target" above to test)',
+      75, 240
+    );
+    document.getElementById('th_min').textContent = '-- °C';
+    document.getElementById('th_avg').textContent = '-- °C';
+    document.getElementById('th_max').textContent = '-- °C';
+    document.getElementById('th_human_px').textContent = '0 / 768';
+  }
+
+  // --- 2. Render C4001 mmWave Radar Gauges ---
+  const mm = raw.mmwave || {};
+  const radBadge = document.getElementById('radarHealthBadge');
+  if (raw.mmwave !== undefined) {
+    radBadge.className = 'px-2.5 py-1 rounded text-xs font-semibold bg-emerald-950 text-emerald-300 border border-emerald-700';
+    radBadge.textContent = '✔ RADAR OK';
+  } else {
+    radBadge.className = 'px-2.5 py-1 rounded text-xs font-semibold bg-slate-700 text-slate-300';
+    radBadge.textContent = 'NO DATA';
+  }
+
+  const motion = Boolean(mm.motion);
+  const targets = mm.targets || 0;
+  const range = mm.range || 0.0;
+  const energy = mm.energy || 0;
+
+  const motionEl = document.getElementById('rad_motion');
+  motionEl.textContent = motion ? 'TRUE (Motion)' : 'FALSE (Clear)';
+  motionEl.className = motion ? 'font-bold text-sm text-emerald-400' : 'font-bold text-sm text-slate-400';
+
+  document.getElementById('rad_targets').textContent = targets;
+  document.getElementById('rad_range_txt').textContent = `${range.toFixed(2)} m`;
+  document.getElementById('rad_range_bar').style.width = `${Math.min(100, (range / 8.0) * 100)}%`;
+
+  document.getElementById('rad_energy_txt').textContent = `${energy} ${energy >= 50 ? '(Valid RCS)' : '(Below Threshold)'}`;
+  document.getElementById('rad_energy_bar').style.width = `${Math.min(100, (energy / 500.0) * 100)}%`;
+
+  // --- 3. Render HuskyLens 320x240 Viewport ---
+  const hCanvas = document.getElementById('huskyCanvas');
+  const hCtx = hCanvas.getContext('2d');
+  hCtx.clearRect(0, 0, hCanvas.width, hCanvas.height);
+
+  hCtx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+  hCtx.beginPath();
+  hCtx.moveTo(160, 0); hCtx.lineTo(160, 240);
+  hCtx.moveTo(0, 120); hCtx.lineTo(320, 120);
+  hCtx.stroke();
+
+  const husky = raw.husky || {};
+  const boxes = husky.boxes || [];
+  const hBadge = document.getElementById('huskyHealthBadge');
+  const boxListDiv = document.getElementById('huskyBoxList');
+  boxListDiv.innerHTML = '';
+
+  if (raw.husky !== undefined) {
+    hBadge.className = 'px-2.5 py-1 rounded text-xs font-semibold bg-emerald-950 text-emerald-300 border border-emerald-700';
+    hBadge.textContent = `✔ ${boxes.length} TARGET(S)`;
+  } else {
+    hBadge.className = 'px-2.5 py-1 rounded text-xs font-semibold bg-slate-700 text-slate-300';
+    hBadge.textContent = cluster.awake ? 'NO DATA' : '💤 SLEEPING';
+  }
+
+  boxes.forEach((b, idx) => {
+    const bx = b.x - b.w / 2;
+    const by = b.y - b.h / 2;
+    hCtx.strokeStyle = '#818cf8';
+    hCtx.lineWidth = 2;
+    hCtx.strokeRect(bx, by, b.w, b.h);
+    hCtx.fillStyle = 'rgba(129, 140, 248, 0.2)';
+    hCtx.fillRect(bx, by, b.w, b.h);
+
+    hCtx.fillStyle = '#34d399';
+    hCtx.beginPath(); hCtx.arc(b.x, b.y, 3, 0, Math.PI * 2); hCtx.fill();
+
+    hCtx.fillStyle = '#e0e7ff';
+    hCtx.font = '10px monospace';
+    hCtx.fillText(`ID:${b.id} (${b.x},${b.y})`, bx + 4, Math.max(12, by - 4));
+
+    const thetaVis = (((b.x - 159.5) / 320.0) * (cluster.husky_fov_h || 60.0)).toFixed(1);
+    boxListDiv.innerHTML += `
+      <div class="bg-slate-900 px-2.5 py-1.5 rounded border border-slate-700 flex justify-between">
+        <span>Box #${idx + 1} (ID: ${b.id})</span>
+        <span>Center:(${b.x}, ${b.y}) | Size:${b.w}×${b.h} | θ: ${thetaVis}°</span>
+      </div>`;
+  });
+
+  // --- 4. Raw JSON Inspector ---
+  const jsonStr = JSON.stringify(raw, null, 2);
+  document.getElementById('rawPacketSize').textContent = `${jsonStr.length} chars`;
+  document.getElementById('rawJsonPre').textContent = jsonStr;
+}
+
+const thCanvasEl = document.getElementById('thermalCanvas');
+thCanvasEl.addEventListener('mousemove', (e) => {
+  const room = getActiveRoom();
+  if (!room) return;
+  const cid = document.getElementById('diagClusterSelect').value;
+  const cluster = room.clusters.find(c => c.cluster_id === cid);
+  if (!cluster || !cluster.raw || !cluster.raw.thermal || cluster.raw.thermal.length !== 768) return;
+
+  const rect = thCanvasEl.getBoundingClientRect();
+  const scaleX = thCanvasEl.width / rect.width;
+  const scaleY = thCanvasEl.height / rect.height;
+  const px = (e.clientX - rect.left) * scaleX;
+  const py = (e.clientY - rect.top) * scaleY;
+
+  let col = Math.floor(px / (thCanvasEl.width / 32));
+  const row = Math.floor(py / (thCanvasEl.height / 24));
+  if (document.getElementById('chkMirrorThermal').checked) {
+    col = 31 - col;
+  }
+
+  if (row >= 0 && row < 24 && col >= 0 && col < 32) {
+    const temp = cluster.raw.thermal[row * 32 + col];
+    document.getElementById('thermalHoverReadout').textContent =
+      `Pixel [Row ${row}, Col ${col}] (Idx ${row * 32 + col}): ${temp.toFixed(1)} °C`;
+  }
+});
+
+// ============================================================================
+// RENDER TAB 1: TOP-DOWN ROOM MAP
+// ============================================================================
+function canvasToMeters(px, py, room, canvas) {
+  const x = (px / canvas.width) * room.width_x;
+  const y = ((canvas.height - py) / canvas.height) * room.length_y;
+  return {
+    x: Math.max(0, Math.min(room.width_x, x)),
+    y: Math.max(0, Math.min(room.length_y, y))
+  };
+}
+
+function drawFovCone(ctx, cx, cy, radiusPx, yawDeg, fovDeg, fillStyle, strokeStyle) {
+  const centerAngleRad = (yawDeg - 90) * Math.PI / 180.0;
+  const halfFovRad = (fovDeg / 2.0) * Math.PI / 180.0;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, radiusPx, centerAngleRad - halfFovRad, centerAngleRad + halfFovRad);
+  ctx.closePath();
+  ctx.fillStyle = fillStyle;
+  ctx.fill();
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function renderMap() {
+  const room = getActiveRoom();
+  if (!room) return;
+
+  const canvas = document.getElementById('roomCanvas');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const scaleX = canvas.width / room.width_x;
+  const scaleY = canvas.height / room.length_y;
+  const toCanvasX = (x) => x * scaleX;
+  const toCanvasY = (y) => canvas.height - (y * scaleY);
+
+  const hm = room.heatmap;
+  const rows = hm.length;
+  const cols = hm[0].length;
+  const cellW = canvas.width / cols;
+  const cellH = canvas.height / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const temp = hm[r][c];
+      if (temp > 23.0) {
+        const alpha = Math.min(0.75, (temp - 22.0) / 16.0);
+        ctx.fillStyle = `rgba(239, 68, 68, ${alpha})`;
+        ctx.fillRect(c * cellW, canvas.height - (r + 1) * cellH, cellW, cellH);
+      }
+    }
+  }
+
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.15)';
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+  ctx.font = '10px monospace';
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= room.width_x; x++) {
+    const cx = toCanvasX(x);
+    ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, canvas.height); ctx.stroke();
+    if (x > 0) ctx.fillText(`${x}m`, cx + 3, canvas.height - 6);
+  }
+  for (let y = 0; y <= room.length_y; y++) {
+    const cy = toCanvasY(y);
+    ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(canvas.width, cy); ctx.stroke();
+    if (y > 0) ctx.fillText(`${y}m`, 4, cy - 4);
+  }
+
+  const zoneListDiv = document.getElementById('zoneList');
+  zoneListDiv.innerHTML = '';
+  room.restricted_zones.forEach(z => {
+    const zx = toCanvasX(z.x_min);
+    const zy = toCanvasY(z.y_max);
+    const zw = (z.x_max - z.x_min) * scaleX;
+    const zh = (z.y_max - z.y_min) * scaleY;
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.18)';
+    ctx.fillRect(zx, zy, zw, zh);
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(zx, zy, zw, zh);
+    ctx.fillStyle = '#fda4af';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(`⚠️ ${z.name}`, zx + 6, zy + 16);
+
+    zoneListDiv.innerHTML += `
+      <div class="flex justify-between items-center bg-slate-900 p-2 rounded border border-slate-700">
+        <div>
+          <span class="font-semibold text-rose-300">${z.name}</span>
+          <span class="text-slate-400 ml-1">X:[${z.x_min}, ${z.x_max}] Y:[${z.y_min}, ${z.y_max}]m</span>
+        </div>
+        <button onclick="deleteZone('${z.zone_id}')" class="text-rose-400 hover:text-rose-200 px-1.5 font-bold">✕</button>
+      </div>`;
+  });
+
+  if (drawingZoneStart) {
+    const xMin = Math.min(drawingZoneStart.x, currentMouseMeters.x);
+    const xMax = Math.max(drawingZoneStart.x, currentMouseMeters.x);
+    const yMin = Math.min(drawingZoneStart.y, currentMouseMeters.y);
+    const yMax = Math.max(drawingZoneStart.y, currentMouseMeters.y);
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.3)';
+    ctx.strokeStyle = '#fda4af';
+    ctx.setLineDash([5, 5]);
+    ctx.fillRect(toCanvasX(xMin), toCanvasY(yMax), (xMax - xMin) * scaleX, (yMax - yMin) * scaleY);
+    ctx.strokeRect(toCanvasX(xMin), toCanvasY(yMax), (xMax - xMin) * scaleX, (yMax - yMin) * scaleY);
+    ctx.setLineDash([]);
+  }
+
+  const cardsDiv = document.getElementById('clusterCards');
+  cardsDiv.innerHTML = '';
+  const avgScale = (scaleX + scaleY) / 2.0;
+  const aoeRadiusPx = SENSOR_EFFECTIVE_RANGE_M * avgScale;
+
+  room.clusters.forEach(c => {
+    const cx = toCanvasX(c.x_offset);
+    const cy = toCanvasY(c.y_offset);
+
+    drawFovCone(
+      ctx, cx, cy, aoeRadiusPx, c.yaw_deg, c.mlx_fov_h || 110.0,
+      c.awake ? 'rgba(34, 211, 238, 0.14)' : 'rgba(148, 163, 184, 0.07)',
+      c.awake ? 'rgba(34, 211, 238, 0.45)' : 'rgba(148, 163, 184, 0.25)'
+    );
+    drawFovCone(
+      ctx, cx, cy, aoeRadiusPx, c.yaw_deg, c.husky_fov_h || 60.0,
+      c.awake ? 'rgba(129, 140, 248, 0.18)' : 'rgba(148, 163, 184, 0.05)',
+      c.awake ? 'rgba(129, 140, 248, 0.65)' : 'rgba(148, 163, 184, 0.2)'
+    );
+
+    const yawRad = c.yaw_deg * Math.PI / 180.0;
+    const hx = toCanvasX(c.x_offset + 0.75 * Math.sin(yawRad));
+    const hy = toCanvasY(c.y_offset + 0.75 * Math.cos(yawRad));
+
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(hx, hy); ctx.stroke();
+
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(hx, hy, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    ctx.fillStyle = '#06b6d4';
+    ctx.strokeStyle = '#cffafe';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(`${c.cluster_id}`, cx + 12, cy - 4);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10px monospace';
+    ctx.fillText(`(${c.x_offset}m, ${c.y_offset}m | ${c.yaw_deg}°)`, cx + 12, cy + 9);
+
+    const p = c.processed || {};
+    if (p.target_xyz) {
+      const tx = toCanvasX(p.target_xyz.x);
+      const ty = toCanvasY(p.target_xyz.y);
+      ctx.strokeStyle = p.human_verified ? '#34d399' : '#fbbf24';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = p.human_verified ? '#10b981' : '#f59e0b';
+      ctx.beginPath(); ctx.arc(tx, ty, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText(`Target (${p.target_xyz.x}m, ${p.target_xyz.y}m)`, tx + 11, ty + 4);
+    }
+
+    const intrudeAlert = (p.intrusions && p.intrusions.length > 0)
+      ? `<div class="mt-2 p-2 bg-rose-950 border border-rose-500 rounded text-xs text-rose-200 font-semibold">
+           🚨 GEOFENCE BREACH: ${p.intrusions.map(i => i.zone_name).join(', ')}
+         </div>` : '';
+
+    cardsDiv.innerHTML += `
+      <div class="p-3 bg-slate-900 rounded-lg border border-slate-700 text-xs space-y-1.5">
+        <div class="flex justify-between items-center font-bold text-sm">
+          <span class="text-cyan-400">${c.cluster_id}</span>
+          <button onclick="openClusterDiagnostics('${c.cluster_id}')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-cyan-700 text-cyan-300 border border-cyan-700/50 transition">
+            🔍 Inspect Raw Feeds
+          </button>
+        </div>
+        <div class="grid grid-cols-3 gap-1 text-[11px] bg-slate-950 p-1.5 rounded border border-slate-800 font-mono text-slate-300">
+          <div>X: ${c.x_offset}m</div>
+          <div>Y: ${c.y_offset}m</div>
+          <div>Yaw: ${c.yaw_deg}°</div>
+        </div>
+        ${c.awake ? `
+          <div class="grid grid-cols-2 gap-1 pt-1 text-slate-300 border-t border-slate-800">
+            <div>Radar: ${p.radar_range_m}m (E:${p.radar_energy})</div>
+            <div>Thermal Peak: ${p.peak_temp_c}°C</div>
+          </div>
+          <div class="font-semibold ${p.human_verified ? 'text-emerald-400' : 'text-amber-400'}">
+            Consensus: ${p.human_verified ? '✔ VERIFIED HUMAN' : '⚠ UNVERIFIED / NOISE'}
+          </div>
+        ` : `<div class="text-slate-500 italic">Status: ${p.status || 'SLEEP'}</div>`}
+        ${intrudeAlert}
+      </div>`;
+  });
+}
+
+function openClusterDiagnostics(cid) {
+  document.getElementById('diagClusterSelect').value = cid;
+  switchTab('diag');
+}
+
+// ================= MAP MOUSE INTERACTION HANDLERS =================
+const canvas = document.getElementById('roomCanvas');
+
+canvas.addEventListener('mousedown', async (e) => {
+  const room = getActiveRoom();
+  if (!room) return;
+  const rect = canvas.getBoundingClientRect();
+  const px = e.clientX - rect.left;
+  const py = e.clientY - rect.top;
+  const m = canvasToMeters(px, py, room, canvas);
+
+  const scaleX = canvas.width / room.width_x;
+  const scaleY = canvas.height / room.length_y;
+  const toCanvasX = (x) => x * scaleX;
+  const toCanvasY = (y) => canvas.height - (y * scaleY);
+
+  if (interactionMode === 'add_cluster') {
+    const cid = document.getElementById('new_c_id').value.trim() || 'ESP32_NODE_NEW';
+    const zOff = parseFloat(document.getElementById('new_c_z').value) || 1.5;
+    const pitch = parseFloat(document.getElementById('new_c_pitch').value) || 0.0;
+    await saveClusterPose({
+      cluster_id: cid, room_id: room.room_id,
+      x_offset: parseFloat(m.x.toFixed(2)), y_offset: parseFloat(m.y.toFixed(2)),
+      z_offset: zOff, yaw_deg: 0.0, pitch_deg: pitch
+    });
+    setMode('move');
+    fetchState();
+    return;
+  }
+
+  if (interactionMode === 'draw_zone') {
+    drawingZoneStart = m;
+    return;
+  }
+
+  for (const c of room.clusters) {
+    const yawRad = c.yaw_deg * Math.PI / 180.0;
+    const hx = toCanvasX(c.x_offset + 0.75 * Math.sin(yawRad));
+    const hy = toCanvasY(c.y_offset + 0.75 * Math.cos(yawRad));
+    if (Math.hypot(px - hx, py - hy) <= 12) {
+      rotatingCluster = c;
+      document.getElementById('simClusterId').value = c.cluster_id;
+      return;
+    }
+
+    const cx = toCanvasX(c.x_offset);
+    const cy = toCanvasY(c.y_offset);
+    if (Math.hypot(px - cx, py - cy) <= 14) {
+      draggingCluster = c;
+      document.getElementById('simClusterId').value = c.cluster_id;
+      return;
+    }
+  }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  const room = getActiveRoom();
+  if (!room) return;
+  const rect = canvas.getBoundingClientRect();
+  const px = e.clientX - rect.left;
+  const py = e.clientY - rect.top;
+  currentMouseMeters = canvasToMeters(px, py, room, canvas);
+
+  document.getElementById('mouseCoords').textContent = 
+    `Cursor: (${currentMouseMeters.x.toFixed(2)}m, ${currentMouseMeters.y.toFixed(2)}m)`;
+
+  if (draggingCluster) {
+    draggingCluster.x_offset = parseFloat(currentMouseMeters.x.toFixed(2));
+    draggingCluster.y_offset = parseFloat(currentMouseMeters.y.toFixed(2));
+    renderMap();
+  } else if (rotatingCluster) {
+    const dx = currentMouseMeters.x - rotatingCluster.x_offset;
+    const dy = currentMouseMeters.y - rotatingCluster.y_offset;
+    let angleDeg = Math.atan2(dx, dy) * 180.0 / Math.PI;
+    rotatingCluster.yaw_deg = parseFloat(angleDeg.toFixed(1));
+    renderMap();
+  } else if (drawingZoneStart) {
+    renderMap();
+  }
+});
+
+window.addEventListener('mouseup', async () => {
+  const room = getActiveRoom();
+  if (!room) return;
+
+  if (draggingCluster) {
+    const c = draggingCluster;
+    draggingCluster = null;
+    await saveClusterPose(c);
+    fetchState();
+  } else if (rotatingCluster) {
+    const c = rotatingCluster;
+    rotatingCluster = null;
+    await saveClusterPose(c);
+    fetchState();
+  } else if (drawingZoneStart) {
+    const zStart = drawingZoneStart;
+    drawingZoneStart = null;
+    if (Math.abs(zStart.x - currentMouseMeters.x) > 0.2 && Math.abs(zStart.y - currentMouseMeters.y) > 0.2) {
+      const zid = document.getElementById('new_z_id').value.trim() || `ZONE_${Date.now() % 1000}`;
+      const zname = document.getElementById('new_z_name').value.trim() || 'Restricted Zone';
+      await fetch('/api/zone', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          room_id: room.room_id, zone_id: zid, name: zname,
+          x_min: zStart.x, x_max: currentMouseMeters.x,
+          y_min: zStart.y, y_max: currentMouseMeters.y
+        })
+      });
+      setMode('move');
+    }
+    fetchState();
+  }
+});
+
+async function saveClusterPose(c) {
+  await fetch('/api/cluster', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      cluster_id: c.cluster_id, room_id: c.room_id,
+      x_offset: c.x_offset, y_offset: c.y_offset, z_offset: c.z_offset,
+      yaw_deg: c.yaw_deg, pitch_deg: c.pitch_deg
+    })
+  });
+}
+
+async function deleteZone(zid) {
+  const room = getActiveRoom();
+  await fetch('/api/zone/delete', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ room_id: room.room_id, zone_id: zid })
+  });
+  fetchState();
+}
+
+async function saveRoom() {
+  await fetch('/api/room', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      room_id: document.getElementById('r_id').value,
+      name: document.getElementById('r_name').value,
+      width_x: parseFloat(document.getElementById('r_x').value),
+      length_y: parseFloat(document.getElementById('r_y').value),
+      height_z: parseFloat(document.getElementById('r_z').value)
+    })
+  });
+  fetchState();
+}
+
+async function sim(mode) {
+  await fetch('/api/simulate', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ cluster_id: document.getElementById('simClusterId').value, mode })
+  });
+  fetchState();
+}
+
+async function simDiag(mode) {
+  const cid = document.getElementById('diagClusterSelect').value;
+  await fetch('/api/simulate', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ cluster_id: cid, mode })
+  });
+  fetchState();
+}
+
+setInterval(fetchState, 400);
+fetchState();
+</script>
+</body>
+</html>

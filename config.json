@@ -1,0 +1,41 @@
+{
+  "rooms": [
+    {
+      "room_id": "ROOM_01",
+      "name": "Main Lab Room",
+      "width_x": 6.0,
+      "length_y": 6.0,
+      "height_z": 3.0,
+      "clusters": [
+        {
+          "cluster_id": "ESP32_NODE_01",
+          "room_id": "ROOM_01",
+          "x_offset": 0.47,
+          "y_offset": 0.45,
+          "z_offset": 1.5,
+          "yaw_deg": -12.9,
+          "pitch_deg": 0.0
+        },
+        {
+          "cluster_id": "ESP32_NODE_02",
+          "room_id": "ROOM_01",
+          "x_offset": 5.89,
+          "y_offset": 0.11,
+          "z_offset": 1.5,
+          "yaw_deg": -38.6,
+          "pitch_deg": 0.0
+        }
+      ],
+      "restricted_zones": [
+        {
+          "zone_id": "ZONE_01",
+          "name": "Server Rack Area",
+          "x_min": 3.5,
+          "x_max": 5.5,
+          "y_min": 3.5,
+          "y_max": 5.5
+        }
+      ]
+    }
+  ]
+}
