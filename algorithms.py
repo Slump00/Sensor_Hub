@@ -33,6 +33,7 @@ def process_cluster_telemetry(cluster: SensorCluster, room: Room):
     if not data or not data.get("awake", False):
         cluster.processed_state = {
             "status": "SLEEP (Low-Power Idle)",
+            "timestamp": cluster.sensor_timestamp,
             "human_verified": False,
             "target_xyz": None,
             "intrusions": []

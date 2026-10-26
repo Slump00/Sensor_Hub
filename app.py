@@ -98,7 +98,32 @@ def udp_listener_thread():
             if not cid:
                 continue
 
-            print(f"[UDP Packet] {len(full_json_str)} bytes from {cid} ({src_ip}) | Awake: {payload.get('awake')}")
+            # ==============================================================
+            # DATA NORMALIZATION: Convert Isaac Sim payload to ESP32 format
+            # ==============================================================
+            # 1. Flatten Thermal Array
+            if isinstance(payload.get("thermal"), dict):
+                payload["thermal"] = payload["thermal"].get("pixels_c", [])
+                
+            # 2. Rename HuskyLens Keys
+            husky = payload.get("husky", {})
+            if "boxes" in husky:
+                for box in husky["boxes"]:
+                    if "xCenter" in box:
+                        box["x"] = box.pop("xCenter")
+                        box["y"] = box.pop("yCenter")
+                        box["w"] = box.pop("width")
+                        box["h"] = box.pop("height")
+                    if "ID" in box:
+                        box["id"] = box.pop("ID")
+                        
+            # 3. Rename mmWave Range
+            mmwave = payload.get("mmwave", {})
+            if "range_m" in mmwave:
+                mmwave["range"] = mmwave.pop("range_m")
+            # ==============================================================
+
+            print(f"[UDP Packet] {len(full_json_str)} bytes from {cid} ({src_ip}) | Awake: {payload.get('awake')} | Time: {payload.get('packet_unix_timestamp_ms')}")
 
             if cid not in cluster_to_room and len(rooms) > 0:
                 first_room_id = next(iter(rooms.keys()))

@@ -10,19 +10,19 @@
         {
           "cluster_id": "ESP32_NODE_01",
           "room_id": "ROOM_01",
-          "x_offset": 0.47,
-          "y_offset": 0.45,
+          "x_offset": 0.02,
+          "y_offset": 5.99,
           "z_offset": 1.5,
           "yaw_deg": -12.9,
           "pitch_deg": 0.0
         },
         {
-          "cluster_id": "ESP32_NODE_02",
+          "cluster_id": "ESP32_SIM_01",
           "room_id": "ROOM_01",
-          "x_offset": 5.89,
-          "y_offset": 0.11,
+          "x_offset": 3.99,
+          "y_offset": 0.4,
           "z_offset": 1.5,
-          "yaw_deg": -38.6,
+          "yaw_deg": -0.3,
           "pitch_deg": 0.0
         }
       ],
@@ -36,6 +36,34 @@
           "y_max": 5.5
         }
       ]
+    },
+    {
+      "room_id": "ROOM_02",
+      "name": "Main Lab Room",
+      "width_x": 6.0,
+      "length_y": 6.0,
+      "height_z": 3.0,
+      "clusters": [
+        {
+          "cluster_id": "ESP32_NODE_02",
+          "room_id": "ROOM_02",
+          "x_offset": 0.75,
+          "y_offset": 0.99,
+          "z_offset": 1.5,
+          "yaw_deg": 0.0,
+          "pitch_deg": 0.0
+        },
+        {
+          "cluster_id": "ESP32_NODE_06",
+          "room_id": "ROOM_02",
+          "x_offset": 0.73,
+          "y_offset": 1.05,
+          "z_offset": 1.5,
+          "yaw_deg": 75.0,
+          "pitch_deg": 0.0
+        }
+      ],
+      "restricted_zones": []
     }
   ]
 }

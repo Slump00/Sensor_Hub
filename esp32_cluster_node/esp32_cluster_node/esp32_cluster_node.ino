@@ -4,6 +4,8 @@
 #include <Adafruit_MLX90640.h>
 #include "DFRobot_C4001.h"
 #include "HUSKYLENS.h"
+#include <time.h>
+#include <sys/time.h>
 
 // ================= NETWORK & CLUSTER CONFIG =================
 const char* ssid = "BigBros";
@@ -80,22 +82,45 @@ void setup() {
   HuskySerial.begin(9600, SERIAL_8N1, HUSKY_RX, HUSKY_TX);
   huskylens.begin(HuskySerial);
 
-  // Connect Wi-Fi
+  // --- 4. Connect Wi-Fi & Sync Time ---
   WiFi.begin(ssid, password);
+  Serial.print("Connecting to WiFi");
   while (WiFi.status() != WL_CONNECTED) {
     delay(500);
     Serial.print(".");
   }
-  Serial.println("\nConnected! Streaming UDP...");
+  Serial.println("\nConnected to Wi-Fi!");
+
+  Serial.print("Syncing time with NTP");
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+  
+  time_t now = time(nullptr);
+  // Wait until the time is valid (past year 1970)
+  while (now < 24 * 3600) { 
+    delay(500);
+    Serial.print(".");
+    now = time(nullptr);
+  }
+  Serial.println("\nTime synchronized. Streaming UDP...");
 }
 
 void loop() {
+  // Get current UNIX timestamp with millisecond precision
+  struct timeval tv;
+  gettimeofday(&tv, NULL);
+  unsigned long long timestamp_ms = (unsigned long long)(tv.tv_sec) * 1000 + (unsigned long long)(tv.tv_usec) / 1000;
+  
+  // Convert 64-bit int to string safely for JSON
+  char ts_str[24];
+  snprintf(ts_str, sizeof(ts_str), "%llu", timestamp_ms);
+
   // Determine whether the object is moving using existence mode
   bool presence = radar.motionDetection();
 
   if (!presence) {
     String sleepPayload = "{\"cluster_id\":\"" + String(CLUSTER_ID) + 
-                          "\",\"awake\":false,\"mmwave\":{\"motion\":false,\"targets\":0,\"range\":0.0,\"energy\":0}}";
+                          "\",\"packet_unix_timestamp_ms\":" + String(ts_str) + 
+                          ",\"awake\":false,\"mmwave\":{\"motion\":false,\"targets\":0,\"range\":0.0,\"energy\":0}}";
     udp.beginPacket(server_ip, udp_port);
     udp.print(sleepPayload);
     udp.endPacket();
@@ -130,7 +155,9 @@ void loop() {
 
   String payload;
   payload.reserve(4800);
-  payload = "{\"cluster_id\":\"" + String(CLUSTER_ID) + "\",\"awake\":true,";
+  payload = "{\"cluster_id\":\"" + String(CLUSTER_ID) + "\",";
+  payload += "\"packet_unix_timestamp_ms\":" + String(ts_str) + ",";
+  payload += "\"awake\":true,";
   payload += "\"mmwave\":{\"motion\":true,\"targets\":" + String(targetCount) + 
              ",\"range\":" + String(targetRange, 2) + 
              ",\"energy\":" + String(targetEnergy) + "},";
