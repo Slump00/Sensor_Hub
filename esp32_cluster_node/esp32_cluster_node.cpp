@@ -10,7 +10,6 @@ const char* ssid = "BigBros";
 const char* password = "Password";
 const char* server_ip = "10.150.177.250"; // Central Computer IP
 const uint16_t server_port = 8021;
-const char* cluster_key = "CLUSTER-1"
 
 const char* CLUSTER_ID = "ESP32_NODE_02"; // Unique per ESP32 board
 
@@ -52,7 +51,7 @@ bool sendTelemetry(const String& payload) {
   httpClient.println(payload.length());
   httpClient.println("Connection: close");
   httpClient.println("X-Cluster-Key: ");
-  httpClient.println(cluster_key);
+  httpClient.println(CLUSTER_ID);
   httpClient.println();
 
   httpClient.print(payload);
