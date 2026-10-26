@@ -1,0 +1,1190 @@
+import asyncio
+import socket
+import json
+import time
+import os
+import numpy as np
+
+import omni.kit.app
+import omni.timeline
+import omni.usd
+import omni.replicator.core as rep
+
+
+# ============================================================
+# CONFIGURATION
+# ============================================================
+
+# Existing sensors already saved in your USD scene
+HUSKY_CAMERA_PATH = "/World/Sensors/HuskyLens_Camera"
+THERMAL_CAMERA_PATH = "/World/Sensors/MLX90640_Camera"
+C4001_CAMERA_PATH = "/World/Sensors/C4001_Guide"
+
+
+# ---------------- RESOLUTIONS ----------------
+
+# HuskyLens real output
+HUSKY_RESOLUTION = (320, 240)
+
+# MLX90640 real output
+THERMAL_RESOLUTION = (32, 24)
+
+# Internal resolution for C4001 geometric detection
+C4001_RESOLUTION = (320, 240)
+
+
+# ---------------- UDP ----------------
+
+UDP_IP = "192.168.4.140"
+UDP_PORT = 5005
+
+CLUSTER_ID = "ESP32_SIM_01"
+
+SEND_RATE_HZ = 5.0
+SEND_PERIOD = 1.0 / SEND_RATE_HZ
+
+
+# ---------------- OPTIONAL LOGGING ----------------
+
+SAVE_JSON_LOG = True
+
+LOG_FOLDER = r"D:/Capstone/SensorData"
+LOG_FILE = os.path.join(
+    LOG_FOLDER,
+    "sensor_output.jsonl"
+)
+
+
+# ============================================================
+# THERMAL MODEL PARAMETERS
+# ============================================================
+
+# These are starting values.
+# Replace these later using your real MLX90640 measurements.
+
+AMBIENT_TEMP_C = 22.0
+AMBIENT_NOISE_STD_C = 0.15
+
+HUMAN_TEMP_C = 33.0
+HUMAN_TEMP_NOISE_STD_C = 0.5
+
+
+# ============================================================
+# C4001 MODEL PARAMETERS
+# ============================================================
+
+C4001_PRESENCE_RANGE_M = 8.0
+C4001_MAX_RANGE_M = 12.0
+C4001_MIN_RANGE_M = 1.2
+
+# Minimum radial speed to call something "moving"
+C4001_MOTION_THRESHOLD_MPS = 0.1
+
+# Placeholder only.
+# Replace after real C4001 characterization.
+C4001_ENERGY_SCALE = 12000.0
+
+
+# ============================================================
+# HELPER FUNCTIONS
+# ============================================================
+
+def validate_prim(stage, path):
+
+    prim = stage.GetPrimAtPath(path)
+
+    if not prim.IsValid():
+        raise RuntimeError(
+            f"Sensor prim does not exist: {path}"
+        )
+
+    print(f"FOUND: {path}")
+
+    return prim
+
+
+def to_numpy(data):
+    """
+    Try to safely convert Replicator/Warp data
+    into a NumPy array.
+    """
+
+    if data is None:
+        return None
+
+    if isinstance(data, np.ndarray):
+        return data
+
+    if hasattr(data, "numpy"):
+        try:
+            return data.numpy()
+        except Exception:
+            pass
+
+    try:
+        return np.asarray(data)
+    except Exception:
+        return None
+
+
+def write_json_record(payload):
+
+    if not SAVE_JSON_LOG:
+        return
+
+    os.makedirs(
+        LOG_FOLDER,
+        exist_ok=True
+    )
+
+    with open(
+        LOG_FILE,
+        "a",
+        encoding="utf-8"
+    ) as file:
+
+        file.write(
+            json.dumps(payload)
+            + "\n"
+        )
+
+
+def calculate_energy(distance):
+    """
+    Placeholder behavioral model.
+
+    The real C4001 energy value must eventually
+    be measured and fitted experimentally.
+    """
+
+    if distance <= 0:
+        return 0
+
+    energy = (
+        C4001_ENERGY_SCALE
+        /
+        max(distance * distance, 0.1)
+    )
+
+    return int(
+        np.clip(
+            energy,
+            0,
+            65535
+        )
+    )
+
+
+# ============================================================
+# MAIN CAPTURE LOOP
+# ============================================================
+
+async def capture_all_sensors():
+
+    print("\n====================================")
+    print("STARTING SENSOR CAPTURE")
+    print("====================================\n")
+
+    app = omni.kit.app.get_app()
+
+    timeline = (
+        omni.timeline
+        .get_timeline_interface()
+    )
+
+    stage = (
+        omni.usd
+        .get_context()
+        .get_stage()
+    )
+
+
+    # ========================================================
+    # VERIFY EXISTING SENSOR PRIMS
+    # ========================================================
+
+    validate_prim(
+        stage,
+        HUSKY_CAMERA_PATH
+    )
+
+    validate_prim(
+        stage,
+        THERMAL_CAMERA_PATH
+    )
+
+    validate_prim(
+        stage,
+        C4001_CAMERA_PATH
+    )
+
+
+    # ========================================================
+    # CREATE RENDER PRODUCTS
+    #
+    # These DO NOT create cameras.
+    #
+    # They attach rendering outputs to your existing cameras.
+    # ========================================================
+
+    husky_render = (
+        rep.create.render_product(
+            HUSKY_CAMERA_PATH,
+            HUSKY_RESOLUTION
+        )
+    )
+
+    thermal_render = (
+        rep.create.render_product(
+            THERMAL_CAMERA_PATH,
+            THERMAL_RESOLUTION
+        )
+    )
+
+    c4001_render = (
+        rep.create.render_product(
+            C4001_CAMERA_PATH,
+            C4001_RESOLUTION
+        )
+    )
+
+
+    # ========================================================
+    # HUSKYLENS ANNOTATORS
+    # ========================================================
+
+    husky_rgb = (
+        rep.AnnotatorRegistry
+        .get_annotator("rgb")
+    )
+
+    husky_bbox = (
+        rep.AnnotatorRegistry
+        .get_annotator(
+            "bounding_box_2d_tight",
+            init_params={
+                "semanticTypes": [
+                    "class"
+                ],
+                "semanticFilter":
+                    "class:person"
+            }
+        )
+    )
+
+    husky_rgb.attach(
+        husky_render
+    )
+
+    husky_bbox.attach(
+        husky_render
+    )
+
+
+    # ========================================================
+    # THERMAL ANNOTATORS
+    # ========================================================
+
+    thermal_segmentation = (
+        rep.AnnotatorRegistry
+        .get_annotator(
+            "semantic_segmentation",
+            init_params={
+                "semanticTypes": [
+                    "class"
+                ],
+                "semanticFilter":
+                    "class:person"
+            }
+        )
+    )
+
+    thermal_depth = (
+        rep.AnnotatorRegistry
+        .get_annotator(
+            "distance_to_camera"
+        )
+    )
+
+    thermal_segmentation.attach(
+        thermal_render
+    )
+
+    thermal_depth.attach(
+        thermal_render
+    )
+
+
+    # ========================================================
+    # C4001 ANNOTATORS
+    # ========================================================
+
+    c4001_instances = (
+        rep.AnnotatorRegistry
+        .get_annotator(
+            "instance_segmentation",
+            init_params={
+                "semanticTypes": [
+                    "class"
+                ],
+                "semanticFilter":
+                    "class:person"
+            }
+        )
+    )
+
+    c4001_depth = (
+        rep.AnnotatorRegistry
+        .get_annotator(
+            "distance_to_camera"
+        )
+    )
+
+    c4001_instances.attach(
+        c4001_render
+    )
+
+    c4001_depth.attach(
+        c4001_render
+    )
+
+
+    # ========================================================
+    # NETWORK
+    # ========================================================
+
+    sock = socket.socket(
+        socket.AF_INET,
+        socket.SOCK_DGRAM
+    )
+
+
+    # ========================================================
+    # RANDOM GENERATOR
+    # ========================================================
+
+    rng = np.random.default_rng()
+
+
+    # ========================================================
+    # START TIMELINE
+    # ========================================================
+
+    if not timeline.is_playing():
+        timeline.play()
+
+
+    # Cameras / annotators need a few render updates
+    print(
+        "Waiting for sensors to initialize..."
+    )
+
+    for i in range(20):
+
+        await app.next_update_async()
+
+    print("Sensors initialized.\n")
+
+
+    # ========================================================
+    # VARIABLES USED BETWEEN FRAMES
+    # ========================================================
+
+    previous_target_range = None
+    previous_target_time = None
+
+    last_send_time = 0.0
+
+
+    try:
+
+        while True:
+
+            # Give control back to Isaac for:
+            # rendering
+            # animation
+            # Actor SDG
+            # physics
+            # sensor updates
+
+            await app.next_update_async()
+
+
+            now = time.monotonic()
+
+
+            # Only send at 5 Hz
+            if (
+                now - last_send_time
+                <
+                SEND_PERIOD
+            ):
+                continue
+
+
+            last_send_time = now
+
+
+            # =================================================
+            # SENSOR 1:
+            # HUSKYLENS
+            # =================================================
+
+            bbox_result = (
+                husky_bbox.get_data()
+            )
+
+            rgb_result = (
+                husky_rgb.get_data()
+            )
+
+            husky_boxes = []
+
+            husky_labels = {}
+
+            husky_prim_paths = []
+
+
+            if isinstance(
+                bbox_result,
+                dict
+            ):
+
+                bbox_data = bbox_result.get(
+                    "data",
+                    None
+                )
+
+                bbox_info = bbox_result.get(
+                    "info",
+                    {}
+                )
+
+                husky_labels = (
+                    bbox_info.get(
+                        "idToLabels",
+                        {}
+                    )
+                )
+
+                husky_prim_paths = (
+                    bbox_info.get(
+                        "primPaths",
+                        []
+                    )
+                )
+
+
+                if bbox_data is not None:
+
+                    for box in bbox_data:
+
+                        try:
+
+                            x_min = int(
+                                box["x_min"]
+                            )
+
+                            y_min = int(
+                                box["y_min"]
+                            )
+
+                            x_max = int(
+                                box["x_max"]
+                            )
+
+                            y_max = int(
+                                box["y_max"]
+                            )
+
+                        except Exception:
+
+                            continue
+
+
+                        width = (
+                            x_max - x_min
+                        )
+
+                        height = (
+                            y_max - y_min
+                        )
+
+
+                        if (
+                            width <= 0
+                            or
+                            height <= 0
+                        ):
+                            continue
+
+
+                        x_center = int(
+                            x_min
+                            +
+                            width / 2
+                        )
+
+                        y_center = int(
+                            y_min
+                            +
+                            height / 2
+                        )
+
+
+                        husky_boxes.append({
+
+                            "xCenter":
+                                x_center,
+
+                            "yCenter":
+                                y_center,
+
+                            "width":
+                                width,
+
+                            "height":
+                                height,
+
+                            # Person class
+                            "ID":
+                                1
+                        })
+
+
+            # =================================================
+            # SENSOR 2:
+            # MLX90640
+            # =================================================
+
+            thermal_result = (
+                thermal_segmentation
+                .get_data()
+            )
+
+            thermal_depth_result = (
+                thermal_depth
+                .get_data()
+            )
+
+
+            # Start every pixel close to ambient
+            thermal_array = rng.normal(
+                AMBIENT_TEMP_C,
+                AMBIENT_NOISE_STD_C,
+                (
+                    THERMAL_RESOLUTION[1],
+                    THERMAL_RESOLUTION[0]
+                )
+            )
+
+
+            thermal_person_pixels = 0
+
+
+            if isinstance(
+                thermal_result,
+                dict
+            ):
+
+                thermal_raw = (
+                    thermal_result.get(
+                        "data",
+                        None
+                    )
+                )
+
+
+                segmentation = (
+                    to_numpy(
+                        thermal_raw
+                    )
+                )
+
+
+                if segmentation is not None:
+
+                    segmentation = (
+                        np.squeeze(
+                            segmentation
+                        )
+                    )
+
+
+                    if (
+                        segmentation.ndim
+                        == 2
+                    ):
+
+                        # Because we filtered for person,
+                        # non-zero IDs represent a detected
+                        # person pixel.
+
+                        person_mask = (
+                            segmentation
+                            != 0
+                        )
+
+
+                        thermal_person_pixels = int(
+                            np.sum(
+                                person_mask
+                            )
+                        )
+
+
+                        simulated_human_temp = (
+                            rng.normal(
+                                HUMAN_TEMP_C,
+                                HUMAN_TEMP_NOISE_STD_C,
+                                thermal_array.shape
+                            )
+                        )
+
+
+                        thermal_array[
+                            person_mask
+                        ] = (
+                            simulated_human_temp[
+                                person_mask
+                            ]
+                        )
+
+
+            thermal_array = np.round(
+                thermal_array,
+                1
+            )
+
+
+            # =================================================
+            # SENSOR 3:
+            # C4001
+            # =================================================
+
+            instance_result = (
+                c4001_instances
+                .get_data()
+            )
+
+            depth_result = (
+                c4001_depth
+                .get_data()
+            )
+
+
+            radar_targets = []
+
+
+            # ---------------- INSTANCE IMAGE ----------------
+
+            instance_image = None
+
+            if isinstance(
+                instance_result,
+                dict
+            ):
+
+                instance_image = (
+                    to_numpy(
+                        instance_result.get(
+                            "data",
+                            None
+                        )
+                    )
+                )
+
+
+            # ---------------- DEPTH IMAGE ----------------
+
+            if isinstance(
+                depth_result,
+                dict
+            ):
+
+                depth_image = (
+                    to_numpy(
+                        depth_result.get(
+                            "data",
+                            None
+                        )
+                    )
+                )
+
+            else:
+
+                depth_image = (
+                    to_numpy(
+                        depth_result
+                    )
+                )
+
+
+            if (
+                instance_image is not None
+                and
+                depth_image is not None
+            ):
+
+                instance_image = (
+                    np.squeeze(
+                        instance_image
+                    )
+                )
+
+                depth_image = (
+                    np.squeeze(
+                        depth_image
+                    )
+                )
+
+
+                if (
+                    instance_image.shape
+                    ==
+                    depth_image.shape
+                ):
+
+                    unique_ids = (
+                        np.unique(
+                            instance_image
+                        )
+                    )
+
+
+                    # ID 0 normally represents background
+                    unique_ids = (
+                        unique_ids[
+                            unique_ids != 0
+                        ]
+                    )
+
+
+                    for instance_id in (
+                        unique_ids
+                    ):
+
+                        mask = (
+                            instance_image
+                            ==
+                            instance_id
+                        )
+
+
+                        distances = (
+                            depth_image[
+                                mask
+                            ]
+                        )
+
+
+                        # Remove NaN / infinity
+                        distances = (
+                            distances[
+                                np.isfinite(
+                                    distances
+                                )
+                            ]
+                        )
+
+
+                        # Apply C4001 usable range
+                        distances = (
+                            distances[
+                                (
+                                    distances
+                                    >=
+                                    C4001_MIN_RANGE_M
+                                )
+                                &
+                                (
+                                    distances
+                                    <=
+                                    C4001_MAX_RANGE_M
+                                )
+                            ]
+                        )
+
+
+                        if len(
+                            distances
+                        ) == 0:
+
+                            continue
+
+
+                        # Median distance is usually
+                        # more stable than using min.
+                        target_range = float(
+                            np.median(
+                                distances
+                            )
+                        )
+
+
+                        radar_targets.append({
+
+                            "instance_id":
+                                int(instance_id),
+
+                            "range":
+                                target_range
+                        })
+
+
+            # =================================================
+            # C4001 RANGE + SPEED
+            # =================================================
+
+            radar_targets.sort(
+                key=lambda target:
+                    target["range"]
+            )
+
+
+            if len(radar_targets) > 0:
+
+                nearest_range = (
+                    radar_targets[0][
+                        "range"
+                    ]
+                )
+
+
+                # ---------------- SPEED ----------------
+
+                speed = 0.0
+
+                if (
+                    previous_target_range
+                    is not None
+                    and
+                    previous_target_time
+                    is not None
+                ):
+
+                    dt = (
+                        now
+                        -
+                        previous_target_time
+                    )
+
+                    if dt > 0:
+
+                        speed = (
+                            previous_target_range
+                            -
+                            nearest_range
+                        ) / dt
+
+
+                previous_target_range = (
+                    nearest_range
+                )
+
+                previous_target_time = now
+
+
+                # ---------------- PRESENCE ----------------
+
+                presence = any(
+
+                    target["range"]
+                    <=
+                    C4001_PRESENCE_RANGE_M
+
+                    for target
+                    in radar_targets
+                )
+
+
+                # ---------------- MOTION ----------------
+
+                motion = (
+
+                    abs(speed)
+                    >=
+                    C4001_MOTION_THRESHOLD_MPS
+                )
+
+
+                # ---------------- ENERGY ----------------
+
+                energy = calculate_energy(
+                    nearest_range
+                )
+
+
+            else:
+
+                nearest_range = 0.0
+                speed = 0.0
+
+                presence = False
+                motion = False
+
+                energy = 0
+
+                previous_target_range = None
+                previous_target_time = now
+
+
+            # =================================================
+            # BUILD OUTPUT PAYLOAD
+            # =================================================
+
+            payload = {
+
+                "cluster_id":
+                    CLUSTER_ID,
+
+                "timestamp":
+                    time.time(),
+
+                "awake":
+                    True,
+
+
+                # =============================================
+                # C4001
+                # =============================================
+
+                "mmwave": {
+
+                    "presence":
+                        bool(presence),
+
+                    "motion":
+                        bool(motion),
+
+                    "targets":
+                        len(
+                            radar_targets
+                        ),
+
+                    "range_m":
+                        round(
+                            nearest_range,
+                            3
+                        ),
+
+                    "speed_mps":
+                        round(
+                            speed,
+                            3
+                        ),
+
+                    "energy":
+                        int(
+                            energy
+                        ),
+
+                    # Useful simulation debugging information
+                    "all_targets": [
+
+                        {
+                            "instance_id":
+                                target[
+                                    "instance_id"
+                                ],
+
+                            "range_m":
+                                round(
+                                    target[
+                                        "range"
+                                    ],
+                                    3
+                                )
+                        }
+
+                        for target
+                        in radar_targets
+                    ]
+                },
+
+
+                # =============================================
+                # HUSKYLENS
+                # =============================================
+
+                "husky": {
+
+                    "width":
+                        HUSKY_RESOLUTION[0],
+
+                    "height":
+                        HUSKY_RESOLUTION[1],
+
+                    "count":
+                        len(
+                            husky_boxes
+                        ),
+
+                    "boxes":
+                        husky_boxes
+                },
+
+
+                # =============================================
+                # MLX90640
+                # =============================================
+
+                "thermal": {
+
+                    "width":
+                        THERMAL_RESOLUTION[0],
+
+                    "height":
+                        THERMAL_RESOLUTION[1],
+
+                    "ambient_c":
+                        AMBIENT_TEMP_C,
+
+                    "min_c":
+                        float(
+                            thermal_array.min()
+                        ),
+
+                    "max_c":
+                        float(
+                            thermal_array.max()
+                        ),
+
+                    "average_c":
+                        float(
+                            thermal_array.mean()
+                        ),
+
+                    "person_pixels":
+                        thermal_person_pixels,
+
+                    # 32 x 24 = 768 values
+                    "pixels_c":
+                        thermal_array
+                        .flatten()
+                        .tolist()
+                }
+            }
+
+
+            # =================================================
+            # SEND THROUGH UDP
+            # =================================================
+
+            json_string = (
+                json.dumps(
+                    payload
+                )
+            )
+
+
+            sock.sendto(
+
+                json_string.encode(
+                    "utf-8"
+                ),
+
+                (
+                    UDP_IP,
+                    UDP_PORT
+                )
+            )
+
+
+            # =================================================
+            # OPTIONAL JSONL LOG
+            # =================================================
+
+            write_json_record(
+                payload
+            )
+
+
+            # =================================================
+            # CONSOLE DEBUGGING
+            # =================================================
+
+            print(
+                "\n"
+                f"HUSKY: "
+                f"{len(husky_boxes)} person(s)"
+                "\n"
+                f"THERMAL: "
+                f"person_pixels="
+                f"{thermal_person_pixels}, "
+                f"min="
+                f"{thermal_array.min():.1f}C, "
+                f"max="
+                f"{thermal_array.max():.1f}C"
+                "\n"
+                f"C4001: "
+                f"presence={presence}, "
+                f"motion={motion}, "
+                f"targets="
+                f"{len(radar_targets)}, "
+                f"range="
+                f"{nearest_range:.2f}m, "
+                f"speed="
+                f"{speed:.2f}m/s, "
+                f"energy="
+                f"{energy}"
+            )
+
+
+    # ========================================================
+    # CLEANUP
+    # ========================================================
+
+    except asyncio.CancelledError:
+
+        print(
+            "\nSensor capture cancelled."
+        )
+
+
+    finally:
+
+        print(
+            "Detaching annotators..."
+        )
+
+        husky_rgb.detach(
+            husky_render
+        )
+
+        husky_bbox.detach(
+            husky_render
+        )
+
+        thermal_segmentation.detach(
+            thermal_render
+        )
+
+        thermal_depth.detach(
+            thermal_render
+        )
+
+        c4001_instances.detach(
+            c4001_render
+        )
+
+        c4001_depth.detach(
+            c4001_render
+        )
+
+        sock.close()
+
+        print(
+            "Sensor capture stopped."
+        )
+
+
+# ============================================================
+# RUN
+# ============================================================
+
+sensor_capture_task = (
+    asyncio.ensure_future(
+        capture_all_sensors()
+    )
+)
