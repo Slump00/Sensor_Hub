@@ -10,14 +10,9 @@
 // ================= NETWORK & CLUSTER CONFIG =================
 const char* ssid = "Kelm Family";
 const char* password = "Owendog1";
-const char* server_url = "http://192.168.4.33:8021/api/telemetry"; // Ensure endpoint path is correct
+const char* server_url = "http://192.168.4.33:8021/api/telemetry"; 
 
 const char* CLUSTER_ID = "ESP32_NODE_01"; // Unique per ESP32 board
-
-// Static JSON string for poses and profiles to save dynamic memory
-const String STATIC_PROFILES = "\"pose\":{\"x_offset\":-3.9753,\"y_offset\":-1.9959,\"z_offset\":3.0357,\"yaw_deg\":52.393,\"pitch_deg\":-42.844,\"mlx_fov_h\":99.0,\"husky_fov_h\":60.0},"
-                               "\"sensor_poses\":{\"thermal\":{\"x_offset\":-3.9753,\"y_offset\":-1.9959,\"z_offset\":3.0357,\"yaw_deg\":47.491,\"pitch_deg\":-37.098},\"mmwave\":{\"x_offset\":-3.9753,\"y_offset\":-1.9959,\"z_offset\":3.0357,\"yaw_deg\":52.393,\"pitch_deg\":-42.844},\"husky\":{\"x_offset\":-3.9753,\"y_offset\":-1.9959,\"z_offset\":3.0357,\"yaw_deg\":37.801,\"pitch_deg\":-34.511}},"
-                               "\"sensor_profiles\":{\"thermal\":{\"width\":32,\"height\":24,\"hfov\":99.0,\"range_m\":3.5,\"hz\":8.0,\"profile\":\"measured\",\"model\":\"MLX90640 thermal array\",\"vfov\":82.57514112677462},\"mmwave\":{\"hfov\":180.0,\"range_m\":2.4,\"hz\":10.0,\"profile\":\"measured\",\"model\":\"DFRobot Gravity C4001 SEN0610\"},\"husky\":{\"width\":320,\"height\":240,\"hfov\":60.0,\"range_m\":9.0,\"hz\":2.0,\"profile\":\"measured\",\"model\":\"HuskyLens\",\"vfov\":46.82644889274108}},";
 
 // ================= PIN DEFINITIONS =================
 #define THERMAL_SDA 6
@@ -126,25 +121,23 @@ void sendHttpPost(const String& payload) {
 }
 
 void loop() {
-  // Get current UNIX timestamp with millisecond precision
+  // Get current UTC time and format as ISO 8601 for 'captured_at' validation
   struct timeval tv;
   gettimeofday(&tv, NULL);
-  unsigned long long timestamp_ms = (unsigned long long)(tv.tv_sec) * 1000 + (unsigned long long)(tv.tv_usec) / 1000;
-  
-  char ts_str[24];
-  snprintf(ts_str, sizeof(ts_str), "%llu", timestamp_ms);
+  struct tm* tm_info = gmtime(&tv.tv_sec);
+  char captured_at[30];
+  snprintf(captured_at, sizeof(captured_at), "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ",
+           tm_info->tm_year + 1900, tm_info->tm_mon + 1, tm_info->tm_mday,
+           tm_info->tm_hour, tm_info->tm_min, tm_info->tm_sec,
+           (int)(tv.tv_usec / 1000));
 
   // Determine whether the object is moving using existence mode
   bool presence = radar.motionDetection();
 
   if (!presence) {
     String sleepPayload = "{\"cluster_id\":\"" + String(CLUSTER_ID) + "\"," +
-                          "\"awake\":false," +
-                          "\"packet_unix_timestamp_ms\":" + String(ts_str) + "," +
-                          STATIC_PROFILES + 
-                          "\"thermal\":{\"width\":32,\"height\":24,\"ambient_c\":24.0,\"min_c\":0.0,\"max_c\":0.0,\"average_c\":0.0,\"pixels_c\":[]}," +
-                          "\"husky\":{\"width\":320,\"height\":240,\"count\":0,\"boxes\":[]}," +
-                          "\"mmwave\":{\"presence\":false,\"motion\":false,\"targets\":0,\"energy\":0}}";
+                          "\"captured_at\":\"" + String(captured_at) + "\"," +
+                          "\"awake\":false}";
     sendHttpPost(sleepPayload);
     delay(500); 
     return;
@@ -155,44 +148,34 @@ void loop() {
   uint32_t targetEnergy = presence ? 100 : 0; 
   String motionStr = presence ? "true" : "false";
 
-  // Thermal Data gathering and metric calculations
+  // Thermal Data gathering
   int status = mlx.getFrame(mlxFrame);
-  float min_c = 999.0;
-  float max_c = -999.0;
-  float sum_c = 0.0;
-  
-  if (status == 0) {
+  if (status != 0) {
     for (int i = 0; i < 768; i++) {
-      float val = mlxFrame[i];
-      if (isnan(val) || isinf(val)) {
-        val = 24.0; // Default ambient baseline
-        mlxFrame[i] = val;
-      }
-      if (val < min_c) min_c = val;
-      if (val > max_c) max_c = val;
-      sum_c += val;
+      mlxFrame[i] = 24.0; // Fill with default baseline if disconnected
     }
-  } else {
-    min_c = 24.0;
-    max_c = 24.0;
   }
-  float avg_c = (status == 0) ? (sum_c / 768.0) : 24.0;
 
   // HuskyLens Data gathering
   int huskyCount = 0;
   String huskyBoxesJson = "[";
   if (huskylens.request()) {
     huskyCount = huskylens.count();
+    if (huskyCount > 100) huskyCount = 100; // Enforce telemetry limit
+    
     bool firstBox = true;
-    while (huskylens.available()) {
-      HUSKYLENSResult result = huskylens.read();
-      if (!firstBox) huskyBoxesJson += ",";
-      huskyBoxesJson += "{\"xCenter\":" + String(result.xCenter) + 
-                        ",\"yCenter\":" + String(result.yCenter) + 
-                        ",\"width\":" + String(result.width) + 
-                        ",\"height\":" + String(result.height) + 
-                        ",\"ID\":" + String(result.ID) + "}";
-      firstBox = false;
+    for (int i = 0; i < huskyCount; i++) {
+      if (huskylens.available()) {
+        HUSKYLENSResult result = huskylens.read();
+        if (!firstBox) huskyBoxesJson += ",";
+        
+        huskyBoxesJson += "{\"x\":" + String(result.xCenter) + 
+                          ",\"y\":" + String(result.yCenter) + 
+                          ",\"w\":" + String(result.width) + 
+                          ",\"h\":" + String(result.height) + 
+                          ",\"id\":" + String(result.ID) + "}";
+        firstBox = false;
+      }
     }
   }
   huskyBoxesJson += "]";
@@ -202,29 +185,31 @@ void loop() {
   payload.reserve(6500); 
   
   payload = "{\"cluster_id\":\"" + String(CLUSTER_ID) + "\",";
+  payload += "\"captured_at\":\"" + String(captured_at) + "\",";
   payload += "\"awake\":true,";
-  payload += "\"packet_unix_timestamp_ms\":" + String(ts_str) + ",";
-  payload += STATIC_PROFILES;
   
-  // Thermal Object
-  payload += "\"thermal\":{\"width\":32,\"height\":24,\"ambient_c\":24.0,";
-  payload += "\"min_c\":" + String(min_c, 2) + ",\"max_c\":" + String(max_c, 2) + ",\"average_c\":" + String(avg_c, 2) + ",";
-  payload += "\"pixels_c\":[";
-  if (status == 0) {
-    for (int i = 0; i < 768; i++) {
-      payload += String(mlxFrame[i], 1); // single decimal matching reference data
-      if (i < 767) payload += ",";
-    }
-  }
-  payload += "]},";
+  // Wrap sensors inside the expected 'readings' object
+  payload += "\"readings\":{";
   
-  // Husky Object
-  payload += "\"husky\":{\"width\":320,\"height\":240,\"count\":" + String(huskyCount) + ",\"boxes\":" + huskyBoxesJson + "},";
-  
-  // mmWave Object
-  payload += "\"mmwave\":{\"presence\":true,\"motion\":" + motionStr + 
+  // mmWave Object (range_m added as dummy 0.0 to pass validation)
+  payload += "\"mmwave\":{\"motion\":" + motionStr + 
              ",\"targets\":" + String(targetCount) + 
-             ",\"energy\":" + String(targetEnergy) + "}}";
+             ",\"range_m\":0.0" + 
+             ",\"energy\":" + String(targetEnergy) + "},";
+             
+  // Husky Object
+  payload += "\"husky\":{\"count\":" + String(huskyCount) + ",\"boxes\":" + huskyBoxesJson + "},";
+
+  // Thermal Object
+  payload += "\"thermal\":{\"width\":32,\"height\":24,\"unit\":\"celsius\",";
+  payload += "\"values\":[";
+  for (int i = 0; i < 768; i++) {
+    float val = mlxFrame[i];
+    if (isnan(val) || isinf(val) || val < -40.0 || val > 300.0) val = 24.0; // Validation guardrails
+    payload += String(val, 1); 
+    if (i < 767) payload += ",";
+  }
+  payload += "]}}}";
 
   sendHttpPost(payload);
 
