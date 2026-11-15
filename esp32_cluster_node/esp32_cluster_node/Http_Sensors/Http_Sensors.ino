@@ -107,6 +107,7 @@ void sendHttpPost(const String& payload) {
     HTTPClient http;
     http.begin(server_url);
     http.addHeader("Content-Type", "application/json");
+    http.addHeader("x-cluster-key", CLUSTER_ID);
     
     int httpResponseCode = http.POST(payload);
     
