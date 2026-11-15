@@ -19,10 +19,10 @@
         {
           "cluster_id": "ESP32_SIM_01",
           "room_id": "ROOM_01",
-          "x_offset": 3.99,
-          "y_offset": 0.4,
+          "x_offset": 0.3,
+          "y_offset": 0.18,
           "z_offset": 1.5,
-          "yaw_deg": -0.3,
+          "yaw_deg": 48.9,
           "pitch_deg": 0.0
         }
       ],
