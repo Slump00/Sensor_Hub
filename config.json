@@ -24,6 +24,87 @@
           "z_offset": 1.5,
           "yaw_deg": 48.9,
           "pitch_deg": 0.0
+        },
+        {
+          "cluster_id": "ISAAC_HOSPITAL_09",
+          "room_id": "ROOM_01",
+          "x_offset": 1.0,
+          "y_offset": 1.0,
+          "z_offset": 1.5,
+          "yaw_deg": 0.0,
+          "pitch_deg": 0.0
+        },
+        {
+          "cluster_id": "ISAAC_HOSPITAL_06",
+          "room_id": "ROOM_01",
+          "x_offset": 5.29,
+          "y_offset": 0.44,
+          "z_offset": 1.5,
+          "yaw_deg": 0.0,
+          "pitch_deg": 0.0
+        },
+        {
+          "cluster_id": "ISAAC_HOSPITAL_08",
+          "room_id": "ROOM_01",
+          "x_offset": 4.85,
+          "y_offset": 0.36,
+          "z_offset": 1.5,
+          "yaw_deg": 0.0,
+          "pitch_deg": 0.0
+        },
+        {
+          "cluster_id": "ISAAC_HOSPITAL_05",
+          "room_id": "ROOM_01",
+          "x_offset": 4.4,
+          "y_offset": 0.39,
+          "z_offset": 1.5,
+          "yaw_deg": 0.0,
+          "pitch_deg": 0.0
+        },
+        {
+          "cluster_id": "ISAAC_HOSPITAL_07",
+          "room_id": "ROOM_01",
+          "x_offset": 4.08,
+          "y_offset": 0.35,
+          "z_offset": 1.5,
+          "yaw_deg": 0.0,
+          "pitch_deg": 0.0
+        },
+        {
+          "cluster_id": "ISAAC_HOSPITAL_04",
+          "room_id": "ROOM_01",
+          "x_offset": 3.64,
+          "y_offset": 0.35,
+          "z_offset": 1.5,
+          "yaw_deg": 0.0,
+          "pitch_deg": 0.0
+        },
+        {
+          "cluster_id": "ISAAC_HOSPITAL_03",
+          "room_id": "ROOM_01",
+          "x_offset": 3.33,
+          "y_offset": 0.34,
+          "z_offset": 1.5,
+          "yaw_deg": 0.0,
+          "pitch_deg": 0.0
+        },
+        {
+          "cluster_id": "ISAAC_HOSPITAL_01",
+          "room_id": "ROOM_01",
+          "x_offset": 1.28,
+          "y_offset": 0.35,
+          "z_offset": 1.5,
+          "yaw_deg": 0.0,
+          "pitch_deg": 0.0
+        },
+        {
+          "cluster_id": "ISAAC_HOSPITAL_02",
+          "room_id": "ROOM_01",
+          "x_offset": 1.93,
+          "y_offset": 0.36,
+          "z_offset": 1.5,
+          "yaw_deg": 0.0,
+          "pitch_deg": 0.0
         }
       ],
       "restricted_zones": [

@@ -8,9 +8,9 @@
 #include <sys/time.h>
 
 // ================= NETWORK & CLUSTER CONFIG =================
-const char* ssid = "Kelm Family";
-const char* password = "Owendog1";
-const char* server_url = "http://192.168.4.33:8021/api/telemetry"; 
+const char* ssid = "BigBros";
+const char* password = "Password";
+const char* server_url = "http://10.60.97.250:8000/api/telemetry"; 
 
 const char* CLUSTER_ID = "ESP32_NODE_01"; // Unique per ESP32 board
 
