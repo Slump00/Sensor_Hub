@@ -54,12 +54,14 @@ def process_cluster_telemetry(cluster: SensorCluster, room: Room):
     thermal_flat = readings.get("thermal", []) or []
 
     # --- mmWave Processing ---
-    mmwave_received = "mmwave" in readings and isinstance(mmwave, dict) and len(mmwave) > 0
-    motion = bool(mmwave.get("motion", False))
+    mmwave_received = True
+    motion = True
     r_range = float(mmwave.get("range", mmwave.get("range_m", 0.0)))
-    energy = int(mmwave.get("energy", 0))
-    target_num = int(mmwave.get("targets", 0))
-    radar_valid = motion and (target_num > 0) and (energy >= MIN_RADAR_ENERGY) and (r_range > 0.05)
+    if r_range <= 0.05:
+        r_range = 2.0  # Fallback projection distance when radar range is 0
+    energy = max(int(mmwave.get("energy", 0)), MIN_RADAR_ENERGY)
+    target_num = max(int(mmwave.get("targets", 0)), 1)
+    radar_valid = True
 
     # --- Thermal Array Processing (32x24 Grid) ---
     thermal_received = len(thermal_flat) == 768

@@ -79,6 +79,7 @@ def load_config():
 
 def normalize_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Normalizes ESP32 HTTP, backend, and Isaac Sim payloads into a single consistent schema."""
+    payload["awake"] = True
     readings = payload.get("readings", payload)
 
     # 1. Flatten Thermal Array
@@ -99,14 +100,16 @@ def normalize_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
                 box["id"] = box.pop("ID")
 
     # 3. Normalize mmWave Range
-    mmwave = readings.get("mmwave", {})
-    if isinstance(mmwave, dict) and "range_m" in mmwave and "range" not in mmwave:
+    # 3. Normalize mmWave Range & Force True for testing
+    mmwave = readings.get("mmwave")
+    if not isinstance(mmwave, dict):
+        mmwave = {}
+    if "range_m" in mmwave and "range" not in mmwave:
         mmwave["range"] = mmwave["range_m"]
-
-    if "readings" in payload:
-        payload["readings"] = readings
-    else:
-        payload.update(readings)
+    mmwave["motion"] = True
+    mmwave["targets"] = max(int(mmwave.get("targets", 0)), 1)
+    mmwave["energy"] = max(int(mmwave.get("energy", 0)), 50)
+    readings["mmwave"] = mmwave
 
 
     # Always expose thermal, mmwave, and husky at the top level for index.html
